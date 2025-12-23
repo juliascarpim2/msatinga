@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Painel V16 - MENSAGEM DINÂMICA</title>
+    <script src="/socket.io/socket.io.js"></script>
+    <style>
+        :root { --bg: #121214; --sidebar: #202024; --card: #29292e; --text: #e1e1e6; --green: #04d361; --blue: #2979ff; --red: #ff1744; }
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        body { background-color: var(--bg); color: var(--text); display: flex; height: 100vh; overflow: hidden; }
+        
+        .sidebar { width: 280px; background: var(--sidebar); display: flex; flex-direction: column; border-right: 1px solid #333; }
+        .sidebar-header { padding: 20px; font-size: 18px; font-weight: bold; border-bottom: 1px solid #333; text-align: center; color: var(--blue); }
+        .agent-list { flex: 1; overflow-y: auto; padding: 10px; }
+        
+        .agent-btn { display: flex; align-items: center; justify-content: space-between; width: 100%; padding: 15px; margin-bottom: 5px; background: var(--card); border: 1px solid transparent; border-radius: 8px; color: var(--text); cursor: pointer; transition: 0.2s; }
+        .agent-btn:hover { background: #323238; }
+        .agent-btn.active { border-color: var(--blue); background: #323238; }
+        .status-dot { width: 10px; height: 10px; border-radius: 50%; background: #555; box-shadow: 0 0 5px rgba(0,0,0,0.5); }
+
+        .main { flex: 1; display: flex; flex-direction: column; padding: 20px; gap: 20px; overflow-y: auto; }
+        .header { display: flex; justify-content: space-between; align-items: center; background: var(--card); padding: 15px; border-radius: 8px; }
+        .status-badge { padding: 5px 10px; border-radius: 4px; font-weight: bold; background: #333; color: #fff; }
+
+        .grid { display: grid; grid-template-columns: 2fr 1fr; gap: 20px; height: 100%; }
+        .card { background: var(--card); padding: 20px; border-radius: 8px; display: flex; flex-direction: column; gap: 15px; }
+        
+        #logArea { flex: 1; background: #121214; padding: 10px; border-radius: 4px; overflow-y: auto; font-family: monospace; font-size: 13px; color: #00e676; border: 1px solid #333; }
+        
+        textarea { width: 100%; background: #121214; color: #fff; border: 1px solid #444; padding: 10px; border-radius: 4px; resize: none; font-size: 14px; margin-bottom: 10px; }
+        
+        .btn-group { display: flex; gap: 10px; flex-wrap: wrap; }
+        button { padding: 10px 20px; border: none; border-radius: 4px; cursor: pointer; font-weight: bold; color: white; transition: 0.2s; }
+        button:hover { opacity: 0.9; transform: scale(1.02); }
+        .btn-blue { background: var(--blue); } .btn-green { background: var(--green); color: #000; } .btn-red { background: var(--red); } .btn-purple { background: #aa00ff; } .btn-gray { background: #444; }
+
+        .stats { display: flex; justify-content: space-around; background: #121214; padding: 10px; border-radius: 4px; text-align: center; }
+        .stat-item strong { display: block; font-size: 20px; }
+        
+        #qrCode { width: 100%; display: flex; justify-content: center; align-items: center; min-height: 200px; background: #fff; border-radius: 8px; margin-top: 10px; display: none; }
+        #qrCode img { max-width: 100%; }
+        .hidden { display: none; }
+    </style>
+</head>
+<body>
+
+    <div class="sidebar">
+        <div class="sidebar-header">🤖 EQUIPE ONLINE</div>
+        <div class="agent-list" id="agentList">
+            <p style="text-align:center; padding: 20px; color: #666;">Carregando...</p>
+        </div>
+    </div>
+
+    <div class="main hidden" id="mainArea">
+        <div class="header">
+            <div class="title-area">
+                <h2 id="agenteNome">Selecione um Agente</h2>
+                <small id="agenteId">ID: ---</small>
+            </div>
+            <div class="status-badge" id="statusBadge">OFFLINE</div>
+        </div>
+
+        <div class="grid">
+            <div class="card">
+                <h3>📜 Histórico</h3>
+                <div id="logArea" style="height: 150px;"></div>
+                
+                <div class="stats">
+                    <div class="stat-item"><strong style="color:var(--blue)" id="countEnv">0</strong>Enviados</div>
+                    <div class="stat-item"><strong style="color:var(--green)" id="countResp">0</strong>Respostas</div>
+                    <div class="stat-item"><strong style="color:var(--red)" id="countFalha">0</strong>Falhas</div>
+                </div>
+
+                <h3>✍️ 1. Escreva a Mensagem:</h3>
+                <textarea id="msgPersonalizada" style="height: 60px;" placeholder="Digite aqui a mensagem... (Se deixar vazio, usa a padrão)"></textarea>
+
+                <h3>📋 2. Cole os Números:</h3>
+                <textarea id="listaNumeros" style="height: 100px;" placeholder="Cole a lista de números aqui..."></textarea>
+                
+                <div class="btn-group">
+                    <button class="btn-green" onclick="acao('disparar')">🚀 DISPARAR LISTA</button>
+                    <button class="btn-red" onclick="acao('parar')">⛔ PAUSAR</button>
+                    <button class="btn-purple" onclick="acao('relatorio')">📄 RELATÓRIO</button>
+                </div>
+            </div>
+
+            <div class="card">
+                <h3>📡 Conexão</h3>
+                <div class="btn-group" style="flex-direction: column;">
+                    <button class="btn-blue" onclick="acao('conectar')">📡 LIGAR / CONECTAR</button>
+                    <button class="btn-gray" onclick="acao('reset')">🗑️ RESETAR TUDO</button>
+                </div>
+                <div id="qrCode"></div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const socket = io();
+        let agenteAtual = null;
+
+        fetch('/equipe').then(r => r.json()).then(lista => {
+            const div = document.getElementById('agentList'); div.innerHTML = ''; 
+            lista.forEach(agente => {
+                const btn = document.createElement('button'); btn.className = 'agent-btn'; btn.id = `btn-${agente.id}`;
+                btn.innerHTML = `<span>${agente.nome}</span> <div class="status-dot" id="dot-${agente.id}"></div>`;
+                btn.onclick = () => selecionarAgente(agente.id, agente.nome);
+                div.appendChild(btn);
+            });
+        });
+
+        function selecionarAgente(id, nome) {
+            agenteAtual = id;
+            document.getElementById('mainArea').classList.remove('hidden');
+            document.getElementById('agenteNome').innerText = nome;
+            document.getElementById('agenteId').innerText = id;
+            document.getElementById('logArea').innerHTML = '';
+            document.querySelectorAll('.agent-btn').forEach(b => b.classList.remove('active'));
+            document.getElementById(`btn-${id}`).classList.add('active');
+            socket.emit('acao', { comando: 'atualizar_tela', id: id });
+        }
+
+        function acao(cmd) {
+            if(!agenteAtual) return alert('Selecione um agente!');
+            
+            // PEGA OS DOIS CAMPOS (MENSAGEM E LISTA)
+            const msg = document.getElementById('msgPersonalizada').value;
+            const lista = document.getElementById('listaNumeros').value;
+
+            // ENVIA TUDO PRO ROBÔ
+            socket.emit('acao', { 
+                comando: cmd, 
+                id: agenteAtual, 
+                msgTexto: lista,      // "msgTexto" continua levando a lista (para compatibilidade)
+                msgReal: msg          // "msgReal" leva a mensagem escrita
+            });
+        }
+
+        socket.on('status', (data) => {
+            const dot = document.getElementById(`dot-${data.id}`); if(dot) dot.style.background = data.cor;
+            if (agenteAtual === data.id) { const b = document.getElementById('statusBadge'); b.innerText = data.status; b.style.background = data.cor; }
+        });
+        socket.on('log', (data) => { if (agenteAtual === data.id) { const d = document.getElementById('logArea'); const p = document.createElement('div'); p.innerText = data.msg; d.appendChild(p); d.scrollTop = d.scrollHeight; } });
+        socket.on('qr', (data) => { if (agenteAtual === data.id) { const q = document.getElementById('qrCode'); q.style.display = data.code ? 'flex' : 'none'; if(data.code) q.innerHTML = `<img src="https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(data.code)}" />`; } });
+        socket.on('atualizarDados', (data) => { if (agenteAtual === data.id) { document.getElementById('countEnv').innerText = data.dados.enviados; document.getElementById('countResp').innerText = data.dados.respostas; document.getElementById('countFalha').innerText = data.dados.falhas; } });
+    </script>
+</body>
+</html>
